@@ -12,6 +12,7 @@ variables to configure your Django application.
 """
 
 import ast
+import configparser
 import itertools
 import logging
 import os
@@ -1060,6 +1061,24 @@ class Env:
 
         for key, value in overrides.items():
             setenv(key, value)
+
+        # Check if the file is in INI format
+        if content.strip().startswith('['):
+            try:
+                config = configparser.ConfigParser(interpolation=None)
+                config.read_string(content)
+                for section in config.sections():
+                    for key, value in config.items(section):
+                        section_upper = section.upper()
+                        key_upper = key.upper()
+                        if key_upper.startswith(section_upper + '_'):
+                            env_key = key_upper
+                        else:
+                            env_key = f'{section_upper}_{key_upper}'
+                        setenv(env_key, value)
+            except configparser.Error:
+                # Not a valid INI file, processed as flat file already
+                pass
 
 
 class FileAwareEnv(Env):

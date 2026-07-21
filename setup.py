@@ -177,7 +177,7 @@ DEPENDENCY_LINKS = []
 #    $ pip install -e .[testing,docs,develop]
 #
 EXTRAS_REQUIRE = {
-    # Dependencies that are required to run tests
+    # Dependencies that are required to run tests∂∂∂∂∂∂∂∂
     'testing': [
         'coverage[toml]>=5.0a4',  # Code coverage measurement for Python
         'pytest>=4.6.11',  # Our tests framework
