@@ -1,5 +1,6 @@
 # This file is part of the django-environ.
 #
+# Copyright (c) 2024-present, Daniele Faraglia <daniele.faraglia@gmail.com>
 # Copyright (c) 2021-2024, Serghei Iakovlev <oss@serghei.pl>
 # Copyright (c) 2013-2021, Daniele Faraglia <daniele.faraglia@gmail.com>
 #
@@ -45,7 +46,7 @@ class FileAwareMapping(MutableMapping):
             return self.files_cache[key]
         key_file = self.env.get(key + "_FILE")
         if key_file:
-            with open(key_file, encoding='utf-8') as f:
+            with open(key_file, encoding="utf-8") as f:
                 value = f.read()
             if self.cache:
                 self.files_cache[key] = value

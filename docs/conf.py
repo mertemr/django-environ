@@ -1,5 +1,6 @@
 # This file is part of the django-environ.
 #
+# Copyright (c) 2024-present, Daniele Faraglia <daniele.faraglia@gmail.com>
 # Copyright (c) 2021-2024, Serghei Iakovlev <oss@serghei.pl>
 # Copyright (c) 2013-2021, Daniele Faraglia <daniele.faraglia@gmail.com>
 #
@@ -16,29 +17,24 @@ import re
 import sys
 from datetime import date
 
-PROJECT_DIR = os.path.abspath('..')
+PROJECT_DIR = os.path.abspath("..")
 sys.path.insert(0, PROJECT_DIR)
 
 
 def read_file(filepath):
     """Read content from a UTF-8 encoded text file."""
-    with codecs.open(filepath, 'rb', 'utf-8') as file_handle:
+    with codecs.open(filepath, "rb", "utf-8") as file_handle:
         return file_handle.read()
 
 
 def find_version(meta_file):
     """Extract ``__version__`` from meta_file."""
     contents = read_file(os.path.join(PROJECT_DIR, meta_file))
-    meta_match = re.search(
-        r"^__version__\s+=\s+['\"]([^'\"]*)['\"]",
-        contents,
-        re.M
-    )
+    meta_match = re.search(r"^__version__\s+=\s+['\"]([^'\"]*)['\"]", contents, re.M)
 
     if meta_match:
         return meta_match.group(1)
-    raise RuntimeError(
-        "Unable to find __version__ string in package meta file")
+    raise RuntimeError("Unable to find __version__ string in package meta file")
 
 
 #
@@ -47,8 +43,8 @@ def find_version(meta_file):
 
 # General information about the project.
 project = "django-environ"
-copyright = f'2013-{date.today().year}, Daniele Faraglia and other contributors'
-author = u"Daniele Faraglia \\and Serghei Iakovlev"
+copyright = f"2013-{date.today().year}, Daniele Faraglia and other contributors"
+author = "Daniele Faraglia \\and Serghei Iakovlev"
 
 #
 # -- General configuration ---------------------------------------------------
@@ -60,6 +56,7 @@ extensions = [
     "sphinx.ext.intersphinx",
     "sphinx.ext.todo",
     "sphinx.ext.viewcode",
+    "sphinx_copybutton",
     "notfound.extension",
 ]
 
@@ -80,7 +77,7 @@ master_doc = "index"
 # The version info
 # The short X.Y version.
 release = find_version(os.path.join("environ", "__init__.py"))
-version = release.rsplit(u".", 1)[0]
+version = release.rsplit(".", 1)[0]
 # The full version, including alpha/beta/rc tags.
 
 # List of patterns, relative to source directory, that match files and
@@ -104,7 +101,7 @@ add_function_parentheses = True
 #
 # Note that for source order, the module must be a Python module with the
 # source code available.
-autodoc_member_order = 'bysource'
+autodoc_member_order = "bysource"
 
 #
 # -- Options for linkcheck ---------------------------------------------------
@@ -116,6 +113,7 @@ linkcheck_ignore = [
     # Do not check links to compare tags.
     r"https://github.com/joke2k/django-environ/compare/.*",
 ]
+linkcheck_timeout = 60
 
 #
 # -- Options for nitpick -----------------------------------------------------
@@ -124,8 +122,8 @@ linkcheck_ignore = [
 # In nitpick mode (-n), still ignore any of the following "broken" references
 # to non-types.
 nitpick_ignore = [
-    ('py:func', 'str.rfind'),
-    ('py:func', 'str.find'),
+    ("py:func", "str.rfind"),
+    ("py:func", "str.find"),
 ]
 
 #
@@ -197,9 +195,7 @@ htmlhelp_basename = "django-environ-doc"
 
 # One entry per manual page. List of tuples
 # (source start file, name, description, authors, manual section).
-man_pages = [
-    ("index", project, "django-environ Documentation", [author], 1)
-]
+man_pages = [("index", project, "django-environ Documentation", [author], 1)]
 
 #
 # -- Options for Texinfo output ----------------------------------------------

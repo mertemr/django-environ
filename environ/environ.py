@@ -1,5 +1,6 @@
 # This file is part of the django-environ.
 #
+# Copyright (c) 2024-present, Daniele Faraglia <daniele.faraglia@gmail.com>
 # Copyright (c) 2021-2024, Serghei Iakovlev <oss@serghei.pl>
 # Copyright (c) 2013-2021, Daniele Faraglia <daniele.faraglia@gmail.com>
 #
@@ -15,9 +16,15 @@ import ast
 import itertools
 import logging
 import os
+import pathlib
 import re
 import sys
-import warnings
+from typing import IO, Dict, List, Optional, Tuple, Union
+
+try:
+    from typing import TypeAlias
+except ImportError:  # pragma: no cover
+    from typing_extensions import TypeAlias
 from urllib.parse import (
     ParseResult,
     parse_qs,
@@ -38,8 +45,13 @@ from .compat import (
 )
 from .fileaware_mapping import FileAwareMapping
 
-Openable = (str, os.PathLike)
+OPENABLE = (str, os.PathLike)
 logger = logging.getLogger(__name__)
+
+# These type names are also method names of "Env",
+# so use these for type hinting within "Env"
+_bool: TypeAlias = bool  # pylint: disable=invalid-name
+_str: TypeAlias = str  # pylint: disable=invalid-name
 
 
 def _cast(value):
@@ -54,7 +66,7 @@ def _cast(value):
 
 def _cast_int(v):
     """Return int if possible."""
-    return int(v) if hasattr(v, 'isdigit') and v.isdigit() else v
+    return int(v) if hasattr(v, "isdigit") and v.isdigit() else v
 
 
 def _cast_urlstr(v):
@@ -62,14 +74,18 @@ def _cast_urlstr(v):
 
 
 def _urlparse_quote(url):
-    return urlparse(quote(url, safe=':/?&=@'))
+    return urlparse(quote(url, safe=":/?&=@"))
 
 
 class NoValue:
     """Represent of no value object."""
 
     def __repr__(self):
-        return f'<{self.__class__.__name__}>'
+        return f"<{self.__class__.__name__}>"
+
+
+class DefaultValueWarning(UserWarning):
+    """Warning used when returning an explicit default value."""
 
 
 class Env:
@@ -104,98 +120,118 @@ class Env:
 
     ENVIRON = os.environ
     NOTSET = NoValue()
-    BOOLEAN_TRUE_STRINGS = ('true', 'on', 'ok', 'y', 'yes', '1')
+    BOOLEAN_TRUE_STRINGS = ("true", "on", "ok", "y", "yes", "1")
     URL_CLASS = ParseResult
 
-    POSTGRES_FAMILY = ['postgres', 'postgresql', 'psql', 'pgsql', 'postgis']
+    POSTGRES_FAMILY = [
+        "postgres",
+        "postgresql",
+        "psql",
+        "pgsql",
+        "postgis",
+        "prometheus_postgresql",
+        "prometheus_postgis",
+    ]
 
-    DEFAULT_DATABASE_ENV = 'DATABASE_URL'
+    DEFAULT_DATABASE_ENV = "DATABASE_URL"
     DB_SCHEMES = {
-        'postgres': DJANGO_POSTGRES,
-        'postgresql': DJANGO_POSTGRES,
-        'psql': DJANGO_POSTGRES,
-        'pgsql': DJANGO_POSTGRES,
-        'postgis': 'django.contrib.gis.db.backends.postgis',
-        'cockroachdb': 'django_cockroachdb',
-        'mysql': 'django.db.backends.mysql',
-        'mysql2': 'django.db.backends.mysql',
-        'mysql-connector': 'mysql.connector.django',
-        'mysqlgis': 'django.contrib.gis.db.backends.mysql',
-        'mssql': 'mssql',
-        'oracle': 'django.db.backends.oracle',
-        'pyodbc': 'sql_server.pyodbc',
-        'redshift': 'django_redshift_backend',
-        'spatialite': 'django.contrib.gis.db.backends.spatialite',
-        'sqlite': 'django.db.backends.sqlite3',
-        'ldap': 'ldapdb.backends.ldap',
+        "postgres": DJANGO_POSTGRES,
+        "postgresql": DJANGO_POSTGRES,
+        "psql": DJANGO_POSTGRES,
+        "pgsql": DJANGO_POSTGRES,
+        "postgis": "django.contrib.gis.db.backends.postgis",
+        "prometheus_postgresql": "django_prometheus.db.backends.postgresql",
+        "prometheus_postgis": "django_prometheus.db.backends.postgis",
+        "cockroachdb": "django_cockroachdb",
+        "mysql": "django.db.backends.mysql",
+        "mysql2": "django.db.backends.mysql",
+        "mysql-connector": "mysql.connector.django",
+        "mysqlgis": "django.contrib.gis.db.backends.mysql",
+        "prometheus_mysql": "django_prometheus.db.backends.mysql",
+        "mssql": "mssql",
+        "oracle": "django.db.backends.oracle",
+        "pyodbc": "sql_server.pyodbc",
+        "redshift": "django_redshift_backend",
+        "spatialite": "django.contrib.gis.db.backends.spatialite",
+        "prometheus_spatialite": "django_prometheus.db.backends.spatialite",
+        "sqlite": "django.db.backends.sqlite3",
+        "prometheus_sqlite": "django_prometheus.db.backends.sqlite3",
+        "ldap": "ldapdb.backends.ldap",
     }
     _DB_BASE_OPTIONS = [
-        'CONN_MAX_AGE',
-        'ATOMIC_REQUESTS',
-        'AUTOCOMMIT',
-        'DISABLE_SERVER_SIDE_CURSORS',
-        'CONN_HEALTH_CHECKS',
+        "CONN_MAX_AGE",
+        "ATOMIC_REQUESTS",
+        "AUTOCOMMIT",
+        "DISABLE_SERVER_SIDE_CURSORS",
+        "CONN_HEALTH_CHECKS",
     ]
 
-    DEFAULT_CACHE_ENV = 'CACHE_URL'
+    DEFAULT_CACHE_ENV = "CACHE_URL"
     CACHE_SCHEMES = {
-        'dbcache': 'django.core.cache.backends.db.DatabaseCache',
-        'dummycache': 'django.core.cache.backends.dummy.DummyCache',
-        'filecache': 'django.core.cache.backends.filebased.FileBasedCache',
-        'locmemcache': 'django.core.cache.backends.locmem.LocMemCache',
-        'memcache': 'django.core.cache.backends.memcached.MemcachedCache',
-        'pymemcache': PYMEMCACHE_DRIVER,
-        'pylibmc': 'django.core.cache.backends.memcached.PyLibMCCache',
-        'rediscache': REDIS_DRIVER,
-        'redis': REDIS_DRIVER,
-        'rediss': REDIS_DRIVER,
+        "dbcache": "django.core.cache.backends.db.DatabaseCache",
+        "dummycache": "django.core.cache.backends.dummy.DummyCache",
+        "filecache": "django.core.cache.backends.filebased.FileBasedCache",
+        "locmemcache": "django.core.cache.backends.locmem.LocMemCache",
+        "memcache": "django.core.cache.backends.memcached.MemcachedCache",
+        "pymemcache": PYMEMCACHE_DRIVER,
+        "pylibmc": "django.core.cache.backends.memcached.PyLibMCCache",
+        "rediscache": REDIS_DRIVER,
+        "redis": REDIS_DRIVER,
+        "rediss": REDIS_DRIVER,
+        "valkey": REDIS_DRIVER,
+        "valkeys": REDIS_DRIVER,
     }
     _CACHE_BASE_OPTIONS = [
-        'TIMEOUT',
-        'KEY_PREFIX',
-        'VERSION',
-        'KEY_FUNCTION',
-        'BINARY',
+        "TIMEOUT",
+        "KEY_PREFIX",
+        "VERSION",
+        "KEY_FUNCTION",
+        "BINARY",
     ]
 
-    DEFAULT_EMAIL_ENV = 'EMAIL_URL'
+    DEFAULT_EMAIL_ENV = "EMAIL_URL"
     EMAIL_SCHEMES = {
-        'smtp': 'django.core.mail.backends.smtp.EmailBackend',
-        'smtps': 'django.core.mail.backends.smtp.EmailBackend',
-        'smtp+tls': 'django.core.mail.backends.smtp.EmailBackend',
-        'smtp+ssl': 'django.core.mail.backends.smtp.EmailBackend',
-        'consolemail': 'django.core.mail.backends.console.EmailBackend',
-        'filemail': 'django.core.mail.backends.filebased.EmailBackend',
-        'memorymail': 'django.core.mail.backends.locmem.EmailBackend',
-        'dummymail': 'django.core.mail.backends.dummy.EmailBackend'
+        "smtp": "django.core.mail.backends.smtp.EmailBackend",
+        "smtps": "django.core.mail.backends.smtp.EmailBackend",
+        "smtp+tls": "django.core.mail.backends.smtp.EmailBackend",
+        "smtp+ssl": "django.core.mail.backends.smtp.EmailBackend",
+        "consolemail": "django.core.mail.backends.console.EmailBackend",
+        "filemail": "django.core.mail.backends.filebased.EmailBackend",
+        "memorymail": "django.core.mail.backends.locmem.EmailBackend",
+        "dummymail": "django.core.mail.backends.dummy.EmailBackend",
     }
-    _EMAIL_BASE_OPTIONS = ['EMAIL_USE_TLS', 'EMAIL_USE_SSL']
+    _EMAIL_BASE_OPTIONS = ["EMAIL_USE_TLS", "EMAIL_USE_SSL"]
 
-    DEFAULT_SEARCH_ENV = 'SEARCH_URL'
+    DEFAULT_SEARCH_ENV = "SEARCH_URL"
     SEARCH_SCHEMES = {
         "elasticsearch": "haystack.backends.elasticsearch_backend."
-                         "ElasticsearchSearchEngine",
+        "ElasticsearchSearchEngine",
         "elasticsearch2": "haystack.backends.elasticsearch2_backend."
-                          "Elasticsearch2SearchEngine",
+        "Elasticsearch2SearchEngine",
         "elasticsearch5": "haystack.backends.elasticsearch5_backend."
-                          "Elasticsearch5SearchEngine",
+        "Elasticsearch5SearchEngine",
         "elasticsearch7": "haystack.backends.elasticsearch7_backend."
-                          "Elasticsearch7SearchEngine",
+        "Elasticsearch7SearchEngine",
         "solr": "haystack.backends.solr_backend.SolrEngine",
         "whoosh": "haystack.backends.whoosh_backend.WhooshEngine",
         "xapian": "haystack.backends.xapian_backend.XapianEngine",
         "simple": "haystack.backends.simple_backend.SimpleEngine",
     }
-    ELASTICSEARCH_FAMILY = [scheme + s for scheme in SEARCH_SCHEMES
-                            if scheme.startswith("elasticsearch")
-                            for s in ('', 's')]
-    CLOUDSQL = 'cloudsql'
+    ELASTICSEARCH_FAMILY = [
+        scheme + s
+        for scheme in SEARCH_SCHEMES
+        if scheme.startswith("elasticsearch")
+        for s in ("", "s")
+    ]
+    CLOUDSQL = "cloudsql"
 
     DEFAULT_CHANNELS_ENV = "CHANNELS_URL"
     CHANNELS_SCHEMES = {
         "inmemory": "channels.layers.InMemoryChannelLayer",
         "redis": "channels_redis.core.RedisChannelLayer",
-        "redis+pubsub": "channels_redis.pubsub.RedisPubSubChannelLayer"
+        "rediss": "channels_redis.core.RedisChannelLayer",
+        "redis+pubsub": "channels_redis.pubsub.RedisPubSubChannelLayer",
+        "rediss+pubsub": "channels_redis.pubsub.RedisPubSubChannelLayer",
     }
 
     def __init__(self, fail: bool = True, **scheme):
@@ -205,107 +241,129 @@ class Env:
         """
         self.smart_cast = True
         self.escape_proxy = False
-        self.fail = fail
+        self.warn_on_default = False
         self.prefix = ""
         self.scheme = scheme
 
-    def __call__(self, var, cast=None, default=NOTSET, parse_default=False):
+    def __call__(
+        self, var: _str, cast=None, default=NOTSET, parse_default: _bool = False
+    ):
+        """
+        :param str var:
+        :param bool parse_default:
+        """
         return self.get_value(
-            var,
-            cast=cast,
-            default=default,
-            parse_default=parse_default
+            var, cast=cast, default=default, parse_default=parse_default
         )
 
-    def __contains__(self, var):
+    def __contains__(self, var: _str):
+        """
+        :param str var:
+        """
         return var in self.ENVIRON
 
-    def str(self, var, default=NOTSET, multiline=False):
+    def str(
+        self,
+        var: _str,
+        default: Union[_str, NoValue] = NOTSET,
+        multiline: _bool = False,
+        choices=NOTSET,
+    ) -> _str:
         """
+        :param str var:
+        :param str or NoValue default:
+        :param bool multiline:
         :rtype: str
         """
         value = self.get_value(var, cast=str, default=default)
         if multiline:
-            return re.sub(r'(\\r)?\\n', r'\n', value)
+            return re.sub(r"(\\r)?\\n", r"\n", value)
+        if choices is not self.NOTSET:
+            # if choices is provided, check that the value is in choices
+            if value not in choices:
+                raise ImproperlyConfigured(f"Invalid value: {value} not in {choices}")
         return value
 
-    def bytes(self, var, default=NOTSET, encoding='utf8'):
+    def bytes(
+        self, var: _str, default: Union[bytes, NoValue] = NOTSET, encoding="utf8"
+    ) -> bytes:
         """
+        :param str var:
+        :param bytes or NoValue default:
         :rtype: bytes
         """
         value = self.get_value(var, cast=str, default=default)
-        if hasattr(value, 'encode'):
+        if hasattr(value, "encode"):
             return value.encode(encoding)
         return value
 
-    def bool(self, var, default=NOTSET):
+    def bool(self, var: _str, default: Union[bool, NoValue] = NOTSET) -> bool:
         """
+        :param str var:
+        :param bool or NoValue default:
         :rtype: bool
         """
         return self.get_value(var, cast=bool, default=default)
 
-    def int(self, var, default=NOTSET):
+    def int(self, var: _str, default: Union[int, NoValue] = NOTSET) -> int:
         """
+        :param str var:
+        :param int or NoValue default:
         :rtype: int
         """
         return self.get_value(var, cast=int, default=default)
 
-    def float(self, var, default=NOTSET):
+    def float(self, var: _str, default: Union[float, NoValue] = NOTSET) -> float:
         """
+        :param str var:
+        :param float or NoValue default:
         :rtype: float
         """
         return self.get_value(var, cast=float, default=default)
 
-    def json(self, var, default=NOTSET):
+    def json(self, var: _str, default=NOTSET):
         """
+        :param str var:
         :returns: Json parsed
         """
         return self.get_value(var, cast=json.loads, default=default)
 
-    def list(self, var, cast=None, default=NOTSET):
+    def list(self, var: _str, cast=None, default=NOTSET) -> List:
         """
+        :param str var:
         :rtype: list
         """
-        return self.get_value(
-            var,
-            cast=list if not cast else [cast],
-            default=default
-        )
+        return self.get_value(var, cast=list if not cast else [cast], default=default)
 
-    def tuple(self, var, cast=None, default=NOTSET):
+    def tuple(self, var: _str, cast=None, default=NOTSET) -> Tuple:
         """
+        :param str var:
         :rtype: tuple
         """
-        return self.get_value(
-            var,
-            cast=tuple if not cast else (cast,),
-            default=default
-        )
+        return self.get_value(var, cast=tuple if not cast else (cast,), default=default)
 
-    def dict(self, var, cast=dict, default=NOTSET):
+    def dict(self, var: _str, cast=dict, default=NOTSET) -> Dict:
         """
+        :param str var:
         :rtype: dict
         """
         return self.get_value(var, cast=cast, default=default)
 
-    def uuid(self, var, cast=UUID, default=NOTSET):
+    def url(self, var: _str, default=NOTSET) -> ParseResult:
         """
-        :rtype: uuid.UUID
-        """
-        return self.get_value(var, cast=cast, default=default)
-
-    def url(self, var, default=NOTSET):
-        """
+        :param str var:
         :rtype: urllib.parse.ParseResult
         """
-        return self.get_value(
-            var,
-            cast=urlparse,
-            default=default,
-            parse_default=True
-        )
+        return self.get_value(var, cast=urlparse, default=default, parse_default=True)
 
-    def db_url(self, var=DEFAULT_DATABASE_ENV, default=NOTSET, engine=None, **kwargs):
+    def uuid(self, var: _str, default=NOTSET) -> ParseResult:
+        """
+        :param str var:
+        :rtype: urllib.parse.ParseResult
+        """
+        return self.get_value(var, cast=UUID, default=default, parse_default=True)
+
+    def db_url(self, var=DEFAULT_DATABASE_ENV, default=NOTSET, engine=None) -> Dict:
         """Returns a config dictionary, defaulting to DATABASE_URL.
 
         The db method is an alias for db_url.
@@ -317,12 +375,11 @@ class Env:
                 self.get_value(var, default=default),
                 engine=engine,
             ),
-            **kwargs
         }
 
     db = db_url
 
-    def cache_url(self, var=DEFAULT_CACHE_ENV, default=NOTSET, backend=None, **kwargs):
+    def cache_url(self, var=DEFAULT_CACHE_ENV, default=NOTSET, backend=None) -> Dict:
         """Returns a config dictionary, defaulting to CACHE_URL.
 
         The cache method is an alias for cache_url.
@@ -330,16 +387,12 @@ class Env:
         :rtype: dict
         """
         return {
-            **self.cache_url_config(
-                self.url(var, default=default),
-                backend=backend
-            ),
-            **kwargs
+            **self.cache_url_config(self.url(var, default=default), backend=backend),
         }
 
     cache = cache_url
 
-    def email_url(self, var=DEFAULT_EMAIL_ENV, default=NOTSET, backend=None, **kwargs):
+    def email_url(self, var=DEFAULT_EMAIL_ENV, default=NOTSET, backend=None) -> Dict:
         """Returns a config dictionary, defaulting to EMAIL_URL.
 
         The email method is an alias for email_url.
@@ -347,51 +400,56 @@ class Env:
         :rtype: dict
         """
         return {
-            **self.email_url_config(
-                self.url(var, default=default),
-                backend=backend
-            ),
-            **kwargs
+            **self.email_url_config(self.url(var, default=default), backend=backend),
         }
 
     email = email_url
 
-    def search_url(self, var=DEFAULT_SEARCH_ENV, default=NOTSET, engine=None, **kwargs):
+    def search_url(
+        self,
+        var=DEFAULT_SEARCH_ENV,
+        default: Union[Dict, NoValue] = NOTSET,
+        engine=None,
+    ) -> Dict:
         """Returns a config dictionary, defaulting to SEARCH_URL.
 
         :rtype: dict
         """
         return {
-            **self.search_url_config(
-                self.url(var, default=default),
-                engine=engine
-            ),
-            **kwargs
+            **self.search_url_config(self.url(var, default=default), engine=engine),
         }
 
-    def channels_url(self, var=DEFAULT_CHANNELS_ENV, default=NOTSET,
-                     backend=None, **kwargs):
+    def channels_url(
+        self,
+        var: _str = DEFAULT_CHANNELS_ENV,
+        default: Union[Dict, NoValue] = NOTSET,
+        backend=None,
+    ) -> Dict:
         """Returns a config dictionary, defaulting to CHANNELS_URL.
 
+        :param str var:
+        :param dict or NoValue default:
         :rtype: dict
         """
         return {
-            **self.channels_url_config(
-                self.url(var, default=default),
-                backend=backend
-            ),
-            **kwargs
+            **self.channels_url_config(self.url(var, default=default), backend=backend),
         }
 
     channels = channels_url
 
-    def path(self, var, default=NOTSET, **kwargs):
+    def path(
+        self, var: _str, default: Union["Path", NoValue] = NOTSET, **kwargs
+    ) -> "Path":
         """
+        :param str var:
+        :param Path or NoValue default:
         :rtype: Path
         """
         return Path(self.get_value(var, default=default), **kwargs)
 
-    def get_value(self, var, cast=None, default=NOTSET, parse_default=False):
+    def get_value(
+        self, var: _str, cast=None, default=NOTSET, parse_default: _bool = False
+    ):
         """Return value for given environment variable.
 
         :param str var:
@@ -407,10 +465,13 @@ class Env:
         """
 
         logger.debug(
-            "get '%s' casted as '%s' with default '%s'",
-            var, cast, default)
+            "get %r casted as %r with default type %s",
+            var,
+            cast,
+            type(default).__name__,
+        )
 
-        var_name = f'{self.prefix}{var}'
+        var_name = f"{self.prefix}{var}"
         if var_name in self.scheme:
             var_info = self.scheme[var_name]
 
@@ -437,29 +498,38 @@ class Env:
         except KeyError as exc:
             if default is self.NOTSET:
                 if not self.fail:
-                    logger.warning(f'{var_name} not found in environment variables.')
+                    logger.warning(f"{var_name} not found in environment variables.")
                     return None
-                error_msg = f'Set the {var_name} environment variable'
+                error_msg = f"Set the {var_name} environment variable"
                 raise ImproperlyConfigured(error_msg) from exc
             value = default
+            if self.warn_on_default:
+                logger.warn(
+                    f"{var_name} environment variable not set; using default value",
+                    DefaultValueWarning,
+                    stacklevel=2,
+                )
 
         # Resolve any proxied values
-        prefix = b'$' if isinstance(value, bytes) else '$'
-        escape = rb'\$' if isinstance(value, bytes) else r'\$'
-        if hasattr(value, 'startswith') and value.startswith(prefix):
+        prefix = b"$" if isinstance(value, bytes) else "$"
+        escape = rb"\$" if isinstance(value, bytes) else r"\$"
+        if hasattr(value, "startswith") and value.startswith(prefix):
             value = value.lstrip(prefix)
             value = self.get_value(value, cast=cast, default=default)
 
-        if self.escape_proxy and hasattr(value, 'replace'):
+        if self.escape_proxy and hasattr(value, "replace"):
             value = value.replace(escape, prefix)
 
         # Smart casting
         if self.smart_cast:
-            if cast is None and default is not None and \
-                    not isinstance(default, NoValue):
+            if (
+                cast is None
+                and default is not None
+                and not isinstance(default, NoValue)
+            ):
                 cast = type(default)
 
-        value = None if default is None and value == '' else value
+        value = None if default is None and value == "" else value
 
         if value != default or (parse_default and value is not None):
             value = self.parse_value(value, cast)
@@ -483,38 +553,39 @@ class Env:
             except ValueError:
                 value = value.lower().strip() in cls.BOOLEAN_TRUE_STRINGS
         elif isinstance(cast, list):
-            value = list(map(cast[0], [x for x in value.split(',') if x]))
+            value = list(map(cast[0], [x for x in value.split(",") if x]))
         elif isinstance(cast, tuple):
-            val = value.strip('(').strip(')').split(',')
+            val = value.strip("(").strip(")").split(",")
             value = tuple(map(cast[0], [x for x in val if x]))
         elif isinstance(cast, dict):
-            key_cast = cast.get('key', str)
-            value_cast = cast.get('value', str)
-            value_cast_by_key = cast.get('cast', {})
-            value = dict(map(
-                lambda kv: (
-                    key_cast(kv[0]),
-                    cls.parse_value(
-                        kv[1],
-                        value_cast_by_key.get(kv[0], value_cast)
-                    )
-                ),
-                [val.split('=') for val in value.split(';') if val]
-            ))
+            key_cast = cast.get("key", str)
+            value_cast = cast.get("value", str)
+            value_cast_by_key = cast.get("cast", {})
+            value = dict(
+                map(
+                    lambda kv: (
+                        key_cast(kv[0]),
+                        cls.parse_value(
+                            kv[1], value_cast_by_key.get(kv[0], value_cast)
+                        ),
+                    ),
+                    [val.split("=") for val in value.split(";") if val],
+                )
+            )
         elif cast is dict:
-            value = dict([v.split('=', 1) for v in value.split(',') if v])
+            value = dict([v.split("=", 1) for v in value.split(",") if v])
         elif cast is list:
-            value = [x for x in value.split(',') if x]
+            value = [x for x in value.split(",") if x]
         elif cast is tuple:
-            val = value.strip('(').strip(')').split(',')
+            val = value.strip("(").strip(")").split(",")
             # pylint: disable=consider-using-generator
             value = tuple([x for x in val if x])
         elif cast is float:
             # clean string
-            float_str = re.sub(r'[^\d,.-]', '', value)
+            float_str = re.sub(r"[^\d,.-]", "", value)
             # split for avoid thousand separator and different
             # locale comma/dot symbol
-            parts = re.split(r'[,.]', float_str)
+            parts = re.split(r"[,.]", float_str)
             if len(parts) == 1:
                 float_str = parts[0]
             else:
@@ -553,14 +624,11 @@ class Env:
         :rtype: dict
         """
         if not isinstance(url, cls.URL_CLASS):
-            if url == 'sqlite://:memory:':
+            if url == "sqlite://:memory:":
                 # this is a special case, because if we pass this URL into
                 # urlparse, urlparse will choke trying to interpret "memory"
                 # as a port number
-                return {
-                    'ENGINE': cls.DB_SCHEMES['sqlite'],
-                    'NAME': ':memory:'
-                }
+                return {"ENGINE": cls.DB_SCHEMES["sqlite"], "NAME": ":memory:"}
                 # note: no other settings are required for sqlite
             try:
                 url = urlparse(url)
@@ -575,67 +643,78 @@ class Env:
             url = _urlparse_quote(urlunparse(url))
         # Remove query strings.
         path = url.path[1:]
-        path = unquote_plus(path.split('?', 2)[0])
+        path = unquote_plus(path.split("?", 2)[0])
 
-        if url.scheme == 'sqlite':
-            if path == '':
+        if url.scheme == "sqlite":
+            if path == "":
                 # if we are using sqlite and we have no path, then assume we
                 # want an in-memory database (this is the behaviour of
                 # sqlalchemy)
-                path = ':memory:'
+                path = ":memory:"
             if url.netloc:
-                warnings.warn(
-                    f'SQLite URL contains host component {url.netloc!r}, '
-                    'it will be ignored',
-                    stacklevel=3
+                logger.warn(
+                    f"SQLite URL contains host component {url.netloc!r}, "
+                    "it will be ignored",
+                    stacklevel=3,
                 )
-        if url.scheme == 'ldap':
-            path = f'{url.scheme}://{url.hostname}'
+        if url.scheme == "ldap":
+            path = f"{url.scheme}://{url.hostname}"
             if url.port:
-                path += f':{url.port}'
+                path += f":{url.port}"
 
-        user_host = url.netloc.rsplit('@', 1)
-        if url.scheme in cls.POSTGRES_FAMILY and ',' in user_host[-1]:
+        user_host = url.netloc.rsplit("@", 1)
+        db_netloc = unquote(user_host[-1])
+        if url.scheme in cls.POSTGRES_FAMILY and "," in db_netloc:
             # Parsing postgres cluster dsn
-            hinfo = list(
-                itertools.zip_longest(
-                    *(
-                        host.rsplit(':', 1)
-                        for host in user_host[-1].split(',')
-                    )
-                )
-            )
-            hostname = ','.join(hinfo[0])
-            port = ','.join(filter(None, hinfo[1])) if len(hinfo) == 2 else ''
+            host_parts = []
+            for host in db_netloc.split(","):
+                if host.startswith("["):
+                    end = host.find("]")
+                    if end != -1 and host[end + 1 : end + 2] == ":":
+                        host_parts.append((host[: end + 1], host[end + 2 :]))
+                    else:
+                        host_parts.append((host, ""))
+                else:
+                    hparts = host.rsplit(":", 1)
+                    if len(hparts) == 2 and hparts[1].isdigit():
+                        host_parts.append(tuple(hparts))
+                    else:
+                        host_parts.append((host, ""))
+
+            hinfo = list(itertools.zip_longest(*host_parts))
+            hostname = ",".join(hinfo[0])
+            port = ",".join(filter(None, hinfo[1])) if len(hinfo) == 2 else ""
         else:
             hostname = url.hostname
             port = url.port
 
         # Update with environment configuration.
         config.update({
-            'NAME': path or '',
-            'USER': _cast_urlstr(url.username) or '',
-            'PASSWORD': _cast_urlstr(url.password) or '',
-            'HOST': hostname or '',
-            'PORT': _cast_int(port) or '',
+            "NAME": path or "",
+            "USER": _cast_urlstr(url.username) or "",
+            "PASSWORD": _cast_urlstr(url.password) or "",
+            "HOST": hostname or "",
+            "PORT": _cast_int(port) or "",
         })
 
         if (
-                url.scheme in cls.POSTGRES_FAMILY and path.startswith('/')
-                or cls.CLOUDSQL in path and path.startswith('/')
+            url.scheme in cls.POSTGRES_FAMILY
+            and path.startswith("/")
+            or cls.CLOUDSQL in path
+            and path.startswith("/")
         ):
-            config['HOST'], config['NAME'] = path.rsplit('/', 1)
+            config["HOST"], config["NAME"] = path.rsplit("/", 1)
 
-        if url.scheme == 'oracle' and path == '':
-            config['NAME'] = config['HOST']
-            config['HOST'] = ''
+        if url.scheme == "oracle" and path == "":
+            config["NAME"] = config["HOST"]
+            config["HOST"] = ""
 
-        if url.scheme == 'oracle':
+        if url.scheme == "oracle":
             # Django oracle/base.py strips port and fails on non-string value
-            if not config['PORT']:
-                del config['PORT']
+            if not config["PORT"]:
+                del config["PORT"]
             else:
-                config['PORT'] = str(config['PORT'])
+                config["PORT"] = str(config["PORT"])
 
         if url.query:
             config_options = {}
@@ -644,18 +723,18 @@ class Env:
                     config.update({k.upper(): _cast(v[0])})
                 else:
                     config_options.update({k: _cast_int(v[0])})
-            config['OPTIONS'] = config_options
+            config["OPTIONS"] = config_options
 
         if engine:
-            config['ENGINE'] = engine
+            config["ENGINE"] = engine
         else:
-            config['ENGINE'] = url.scheme
+            config["ENGINE"] = url.scheme
 
-        if config['ENGINE'] in cls.DB_SCHEMES:
-            config['ENGINE'] = cls.DB_SCHEMES[config['ENGINE']]
+        if config["ENGINE"] in cls.DB_SCHEMES:
+            config["ENGINE"] = cls.DB_SCHEMES[config["ENGINE"]]
 
-        if not config.get('ENGINE', False):
-            warnings.warn(f'Engine not recognized from url: {config}')
+        if not config.get("ENGINE", False):
+            logger.warn(f"Engine not recognized from url: {config}")
             return {}
 
         return config
@@ -677,21 +756,21 @@ class Env:
             url = urlparse(url)
 
         if url.scheme not in cls.CACHE_SCHEMES:
-            raise ImproperlyConfigured(f'Invalid cache schema {url.scheme}')
+            raise ImproperlyConfigured(f"Invalid cache schema {url.scheme}")
 
-        location = url.netloc.split(',')
+        location = url.netloc.split(",")
         if len(location) == 1:
             location = location[0]
 
         config = {
-            'BACKEND': cls.CACHE_SCHEMES[url.scheme],
-            'LOCATION': location,
+            "BACKEND": cls.CACHE_SCHEMES[url.scheme],
+            "LOCATION": location,
         }
 
         # Add the drive to LOCATION
-        if url.scheme == 'filecache':
+        if url.scheme == "filecache":
             config.update({
-                'LOCATION': url.netloc + url.path,
+                "LOCATION": url.netloc + url.path,
             })
 
         # urlparse('pymemcache://127.0.0.1:11211')
@@ -702,34 +781,44 @@ class Env:
         #
         # urlparse('memcache:///tmp/memcached.sock')
         # => netloc='', path='/tmp/memcached.sock'
-        if not url.netloc and url.scheme in ['memcache', 'pymemcache']:
+        if not url.netloc and url.scheme in ["memcache", "pymemcache"]:
             config.update({
-                'LOCATION': 'unix:' + url.path,
+                "LOCATION": "unix:" + url.path,
             })
-        elif url.scheme.startswith('redis'):
+        elif url.scheme.startswith("redis"):
             if url.hostname:
-                scheme = url.scheme.replace('cache', '')
+                scheme = url.scheme.replace("cache", "")
             else:
-                scheme = 'unix'
-            locations = [scheme + '://' + loc + url.path
-                         for loc in url.netloc.split(',')]
+                scheme = "unix"
+            locations = [
+                scheme + "://" + loc + url.path for loc in url.netloc.split(",")
+            ]
             if len(locations) == 1:
-                config['LOCATION'] = locations[0]
+                config["LOCATION"] = locations[0]
             else:
-                config['LOCATION'] = locations
+                config["LOCATION"] = locations
+
+        if backend:
+            config["BACKEND"] = backend
 
         if url.query:
             config_options = {}
+            # Django Redis cache backend expects options in lower case
+            # while "django_redis" expects them in upper case
+            backend = config["BACKEND"]
+            if backend == "django.core.cache.backends.redis.RedisCache":
+                key_modifier = "lower"
+            else:
+                key_modifier = "upper"
+
             for k, v in parse_qs(url.query).items():
-                opt = {k.upper(): _cast(v[0])}
+                key = getattr(k, key_modifier)()
+                opt = {key: _cast(v[0])}
                 if k.upper() in cls._CACHE_BASE_OPTIONS:
                     config.update(opt)
                 else:
                     config_options.update(opt)
-            config['OPTIONS'] = config_options
-
-        if backend:
-            config['BACKEND'] = backend
+            config["OPTIONS"] = config_options
 
         return config
 
@@ -751,28 +840,28 @@ class Env:
 
         # Remove query strings
         path = url.path[1:]
-        path = unquote_plus(path.split('?', 2)[0])
+        path = unquote_plus(path.split("?", 2)[0])
 
         # Update with environment configuration
         config.update({
-            'EMAIL_FILE_PATH': path,
-            'EMAIL_HOST_USER': _cast_urlstr(url.username),
-            'EMAIL_HOST_PASSWORD': _cast_urlstr(url.password),
-            'EMAIL_HOST': url.hostname,
-            'EMAIL_PORT': _cast_int(url.port),
+            "EMAIL_FILE_PATH": path,
+            "EMAIL_HOST_USER": _cast_urlstr(url.username),
+            "EMAIL_HOST_PASSWORD": _cast_urlstr(url.password),
+            "EMAIL_HOST": url.hostname,
+            "EMAIL_PORT": _cast_int(url.port),
         })
 
         if backend:
-            config['EMAIL_BACKEND'] = backend
+            config["EMAIL_BACKEND"] = backend
         elif url.scheme not in cls.EMAIL_SCHEMES:
-            raise ImproperlyConfigured(f'Invalid email schema {url.scheme}')
+            raise ImproperlyConfigured(f"Invalid email schema {url.scheme}")
         elif url.scheme in cls.EMAIL_SCHEMES:
-            config['EMAIL_BACKEND'] = cls.EMAIL_SCHEMES[url.scheme]
+            config["EMAIL_BACKEND"] = cls.EMAIL_SCHEMES[url.scheme]
 
-        if url.scheme in ('smtps', 'smtp+tls'):
-            config['EMAIL_USE_TLS'] = True
-        elif url.scheme == 'smtp+ssl':
-            config['EMAIL_USE_SSL'] = True
+        if url.scheme in ("smtps", "smtp+tls"):
+            config["EMAIL_USE_TLS"] = True
+        elif url.scheme == "smtp+ssl":
+            config["EMAIL_USE_SSL"] = True
 
         if url.query:
             config_options = {}
@@ -782,7 +871,7 @@ class Env:
                     config.update(opt)
                 else:
                     config_options.update(opt)
-            config['OPTIONS'] = config_options
+            config["OPTIONS"] = config_options
 
         return config
 
@@ -806,9 +895,10 @@ class Env:
             raise ImproperlyConfigured(f"Invalid channels schema {url.scheme}")
         else:
             config["BACKEND"] = cls.CHANNELS_SCHEMES[url.scheme]
-            if url.scheme in ("redis", "redis+pubsub"):
+            if url.scheme.startswith("redis"):
+                redis_scheme, *_ = url.scheme.split("+")
                 config["CONFIG"] = {
-                    "hosts": [url._replace(scheme="redis").geturl()]
+                    "hosts": [url._replace(scheme=redis_scheme).geturl()]
                 }
 
         return config
@@ -818,65 +908,70 @@ class Env:
         cfg = {}
         prs = {}
 
-        if not url.query or str(url.query) == '':
+        if not url.query or str(url.query) == "":
             return cfg, prs
 
         prs = parse_qs(url.query)
-        if 'EXCLUDED_INDEXES' in prs:
-            cfg['EXCLUDED_INDEXES'] = prs['EXCLUDED_INDEXES'][0].split(',')
-        if 'INCLUDE_SPELLING' in prs:
-            val = prs['INCLUDE_SPELLING'][0]
-            cfg['INCLUDE_SPELLING'] = cls.parse_value(val, bool)
-        if 'BATCH_SIZE' in prs:
-            cfg['BATCH_SIZE'] = cls.parse_value(prs['BATCH_SIZE'][0], int)
+        if "EXCLUDED_INDEXES" in prs:
+            cfg["EXCLUDED_INDEXES"] = prs["EXCLUDED_INDEXES"][0].split(",")
+        if "INCLUDE_SPELLING" in prs:
+            val = prs["INCLUDE_SPELLING"][0]
+            cfg["INCLUDE_SPELLING"] = cls.parse_value(val, bool)
+        if "BATCH_SIZE" in prs:
+            cfg["BATCH_SIZE"] = cls.parse_value(prs["BATCH_SIZE"][0], int)
         return cfg, prs
 
     @classmethod
     def _parse_elasticsearch_search_params(cls, url, path, secure, params):
         cfg = {}
-        split = path.rsplit('/', 1)
+        split = path.rsplit("/", 1)
 
         if len(split) > 1:
-            path = '/'.join(split[:-1])
+            path = "/".join(split[:-1])
             index = split[-1]
         else:
             path = ""
             index = split[0]
 
-        cfg['URL'] = urlunparse(
-            ('https' if secure else 'http', url[1], path, '', '', '')
-        )
-        if 'TIMEOUT' in params:
-            cfg['TIMEOUT'] = cls.parse_value(params['TIMEOUT'][0], int)
-        if 'KWARGS' in params:
-            cfg['KWARGS'] = params['KWARGS'][0]
-        cfg['INDEX_NAME'] = index
+        cfg["URL"] = urlunparse((
+            "https" if secure else "http",
+            url[1],
+            path,
+            "",
+            "",
+            "",
+        ))
+        if "TIMEOUT" in params:
+            cfg["TIMEOUT"] = cls.parse_value(params["TIMEOUT"][0], int)
+        if "KWARGS" in params:
+            cfg["KWARGS"] = params["KWARGS"][0]
+        cfg["INDEX_NAME"] = index
         return cfg
 
     @classmethod
     def _parse_solr_search_params(cls, url, path, params):
         cfg = {}
-        cfg['URL'] = urlunparse(('http',) + url[1:2] + (path,) + ('', '', ''))
-        if 'TIMEOUT' in params:
-            cfg['TIMEOUT'] = cls.parse_value(params['TIMEOUT'][0], int)
-        if 'KWARGS' in params:
-            cfg['KWARGS'] = params['KWARGS'][0]
+        cfg["URL"] = urlunparse(("http",) + url[1:2] + (path,) + ("", "", ""))
+        if "TIMEOUT" in params:
+            cfg["TIMEOUT"] = cls.parse_value(params["TIMEOUT"][0], int)
+        if "KWARGS" in params:
+            cfg["KWARGS"] = params["KWARGS"][0]
         return cfg
 
     @classmethod
     def _parse_whoosh_search_params(cls, params):
         cfg = {}
-        if 'STORAGE' in params:
-            cfg['STORAGE'] = params['STORAGE'][0]
-        if 'POST_LIMIT' in params:
-            cfg['POST_LIMIT'] = cls.parse_value(params['POST_LIMIT'][0], int)
+        if "STORAGE" in params:
+            cfg["STORAGE"] = params["STORAGE"][0]
+        if "POST_LIMIT" in params:
+            cfg["POST_LIMIT"] = cls.parse_value(params["POST_LIMIT"][0], int)
         return cfg
 
     @classmethod
     def _parse_xapian_search_params(cls, params):
         cfg = {}
-        if 'FLAGS' in params:
-            cfg['FLAGS'] = params['FLAGS'][0]
+        if "FLAGS" in params:
+            cfg["FLAGS"] = params["FLAGS"][0]
         return cfg
 
     @classmethod
@@ -894,53 +989,61 @@ class Env:
         url = urlparse(url) if not isinstance(url, cls.URL_CLASS) else url
 
         # Remove query strings.
-        path = unquote_plus(url.path[1:].split('?', 2)[0])
+        path = unquote_plus(url.path[1:].split("?", 2)[0])
 
         scheme = url.scheme
         secure = False
         # elasticsearch supports secure schemes, similar to http -> https
-        if scheme in cls.ELASTICSEARCH_FAMILY and scheme.endswith('s'):
+        if scheme in cls.ELASTICSEARCH_FAMILY and scheme.endswith("s"):
             scheme = scheme[:-1]
             secure = True
         if scheme not in cls.SEARCH_SCHEMES:
-            raise ImproperlyConfigured(f'Invalid search schema {url.scheme}')
-        config['ENGINE'] = cls.SEARCH_SCHEMES[scheme]
+            raise ImproperlyConfigured(f"Invalid search schema {url.scheme}")
+        config["ENGINE"] = cls.SEARCH_SCHEMES[scheme]
 
         # check commons params
         cfg, params = cls._parse_common_search_params(url)
         config.update(cfg)
 
-        if url.scheme == 'simple':
+        if url.scheme == "simple":
             return config
 
         # remove trailing slash
-        if path.endswith('/'):
+        if path.endswith("/"):
             path = path[:-1]
 
-        if url.scheme == 'solr':
+        if url.scheme == "solr":
             config.update(cls._parse_solr_search_params(url, path, params))
             return config
 
         if url.scheme in cls.ELASTICSEARCH_FAMILY:
-            config.update(cls._parse_elasticsearch_search_params(
-                url, path, secure, params))
+            config.update(
+                cls._parse_elasticsearch_search_params(url, path, secure, params)
+            )
             return config
 
-        config['PATH'] = '/' + path
+        config["PATH"] = "/" + path
 
-        if url.scheme == 'whoosh':
+        if url.scheme == "whoosh":
             config.update(cls._parse_whoosh_search_params(params))
-        elif url.scheme == 'xapian':
+        elif url.scheme == "xapian":
             config.update(cls._parse_xapian_search_params(params))
 
         if engine:
-            config['ENGINE'] = engine
+            config["ENGINE"] = engine
 
         return config
 
     @classmethod
-    def read_env(cls, env_file=None, overwrite=False, parse_comments=False,
-                 encoding='utf8', **overrides):
+    # pylint: disable=too-many-statements
+    def read_env(
+        cls,
+        env_file: Optional[Union[_str, pathlib.Path, IO[_str]]] = None,
+        overwrite: _bool = False,
+        parse_comments: _bool = False,
+        encoding: _str = "utf8",
+        **overrides,
+    ):
         r"""Read a .env file into os.environ.
 
         If not given a path to a dotenv path, does filthy magic stack
@@ -951,18 +1054,16 @@ class Env:
         by the file content. ``overwrite=True`` will force an overwrite of
         existing environment variables.
 
-        Refs:
-
-        * https://wellfire.co/learn/easier-12-factor-django
-
-        :param env_file: The path to the ``.env`` file your application should
-            use. If a path is not provided, `read_env` will attempt to import
-            the Django settings module from the Django project root.
-        :param overwrite: ``overwrite=True`` will force an overwrite of
+        :param str or pathlib.Path or IO or None env_file: The path to the
+            ``.env`` file your application should use. If a path is not
+            provided, `read_env` will attempt to import the Django settings
+            module from the Django project root.
+        :param bool overwrite: ``overwrite=True`` will force an overwrite of
             existing environment variables.
-        :param parse_comments: Determines whether to recognize and ignore
+        :param bool parse_comments: Determines whether to recognize and ignore
            inline comments in the .env file. Default is False.
-        :param encoding: The encoding to use when reading the environment file.
+        :param str encoding: The encoding to use when reading the environment
+            file.
         :param \**overrides: Any additional keyword arguments provided directly
             to read_env will be added to the environment. If the key matches an
             existing environment variable, the value will be overridden.
@@ -970,43 +1071,46 @@ class Env:
         if env_file is None:
             # pylint: disable=protected-access
             frame = sys._getframe()
+            caller_frame = frame.f_back
+            if caller_frame is None:  # pragma: no cover
+                raise RuntimeError("Unable to determine caller frame")
             env_file = os.path.join(
-                os.path.dirname(frame.f_back.f_code.co_filename),
-                '.env'
+                os.path.dirname(caller_frame.f_code.co_filename), ".env"
             )
             if not os.path.exists(env_file):
                 logger.info(
                     "%s doesn't exist - if you're not configuring your "
-                    "environment separately, create one.", env_file)
+                    "environment separately, create one.",
+                    env_file,
+                )
                 return
 
         try:
-            if isinstance(env_file, Openable):
-                # Python 3.5 support (wrap path with str).
-                with open(str(env_file), encoding=encoding) as f:
+            if isinstance(env_file, OPENABLE):
+                with open(env_file, encoding=encoding) as f:
                     content = f.read()
             else:
-                with env_file as f:
-                    content = f.read()
+                content = env_file.read()
         except OSError:
             logger.info(
                 "%s not found - if you're not configuring your "
-                "environment separately, check this.", env_file)
+                "environment separately, check this.",
+                env_file,
+            )
             return
 
-        logger.debug('Read environment variables from: %s', env_file)
+        logger.debug("Read environment variables from: %s", env_file)
 
         def _keep_escaped_format_characters(match):
             """Keep escaped newline/tabs in quoted strings"""
             escaped_char = match.group(1)
-            if escaped_char in 'rnt':
-                return '\\' + escaped_char
+            if escaped_char in "rnt":
+                return "\\" + escaped_char
             return escaped_char
 
         for line in content.splitlines():
-            m1 = re.match(r'\A(?:export )?([A-Za-z_0-9]+)=(.*)\Z', line)
+            m1 = re.match(r"\A(?:export )?([A-Za-z_0-9]+)=(.*)\Z", line)
             if m1:
-
                 # Example:
                 #
                 # line: KEY_499=abc#def
@@ -1037,21 +1141,20 @@ class Env:
                 # Look for value in double quotes
                 m3 = re.match(r'\A"(.*)"\Z', val)
                 if m3:
-                    val = re.sub(r'\\(.)', _keep_escaped_format_characters,
-                                 m3.group(1))
+                    val = re.sub(r"\\(.)", _keep_escaped_format_characters, m3.group(1))
 
                 overrides[key] = str(val)
-            elif not line or line.startswith('#'):
-                # ignore warnings for empty line-breaks or comments
+            elif not line or line.startswith("#"):
+                # ignore logger for empty line-breaks or comments
                 pass
             else:
-                logger.warning('Invalid line: %s', line)
+                logger.warning("Invalid line: %s", line)
 
         def set_environ(envval):
             """Return lambda to set environ.
 
-             Use setdefault unless overwrite is specified.
-             """
+            Use setdefault unless overwrite is specified.
+            """
             if overwrite:
                 return lambda k, v: envval.update({k: str(v)})
             return lambda k, v: envval.setdefault(k, str(v))
@@ -1077,6 +1180,7 @@ class FileAwareEnv(Env):
     ``env("SECRET_KEY")`` would find the related variable, returning the file
     contents rather than ever looking up a ``SECRET_KEY`` environment variable.
     """
+
     ENVIRON = FileAwareMapping()
 
 
@@ -1109,11 +1213,10 @@ class Path:
         return self.__root__
 
     # pylint: disable=keyword-arg-before-vararg
-    def __init__(self, start='', *paths, **kwargs):
-
+    def __init__(self, start="", *paths, **kwargs):
         super().__init__()
 
-        if kwargs.get('is_file', False):
+        if kwargs.get("is_file", False):
             start = os.path.dirname(start)
 
         self.__root__ = self._absolute_join(start, *paths, **kwargs)
@@ -1141,7 +1244,7 @@ class Path:
 
     def __sub__(self, other):
         if isinstance(other, int):
-            return self.path('../' * other)
+            return self.path("../" * other)
         if isinstance(other, str) and self.__root__.endswith(other):
             return Path(self.__root__.rstrip(other))
 
@@ -1153,16 +1256,16 @@ class Path:
         )
 
     def __invert__(self):
-        return self.path('..')
+        return self.path("..")
 
     def __contains__(self, item):
         base_path = self.__root__
         if len(base_path) > 1:
-            base_path = os.path.join(base_path, '')
+            base_path = os.path.join(base_path, "")
         return item.__root__.startswith(base_path)
 
     def __repr__(self):
-        return f'<Path:{self.__root__}>'
+        return f"<Path:{self.__root__}>"
 
     def __str__(self):
         return self.__root__
@@ -1187,8 +1290,6 @@ class Path:
     @staticmethod
     def _absolute_join(base, *paths, **kwargs):
         absolute_path = os.path.abspath(os.path.join(base, *paths))
-        if kwargs.get('required', False) and not os.path.exists(absolute_path):
-            raise ImproperlyConfigured(
-                f'Create required path: {absolute_path}'
-            )
+        if kwargs.get("required", False) and not os.path.exists(absolute_path):
+            raise ImproperlyConfigured(f"Create required path: {absolute_path}")
         return absolute_path

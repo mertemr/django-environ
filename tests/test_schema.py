@@ -1,5 +1,6 @@
 # This file is part of the django-environ.
 #
+# Copyright (c) 2024-present, Daniele Faraglia <daniele.faraglia@gmail.com>
 # Copyright (c) 2021-2024, Serghei Iakovlev <oss@serghei.pl>
 # Copyright (c) 2013-2021, Daniele Faraglia <daniele.faraglia@gmail.com>
 #
@@ -31,24 +32,29 @@ def teardown_module():
 
 
 def test_schema():
-    env = Env(INT_VAR=int, NOT_PRESENT_VAR=(float, 33.3), STR_VAR=str,
-              INT_LIST=[int], DEFAULT_LIST=([int], [2]))
+    env = Env(
+        INT_VAR=int,
+        NOT_PRESENT_VAR=(float, 33.3),
+        STR_VAR=str,
+        INT_LIST=[int],
+        DEFAULT_LIST=([int], [2]),
+    )
 
-    assert isinstance(env('INT_VAR'), int)
-    assert env('INT_VAR') == 42
+    assert isinstance(env("INT_VAR"), int)
+    assert env("INT_VAR") == 42
 
-    assert isinstance(env('NOT_PRESENT_VAR'), float)
-    assert env('NOT_PRESENT_VAR') == 33.3
+    assert isinstance(env("NOT_PRESENT_VAR"), float)
+    assert env("NOT_PRESENT_VAR") == 33.3
 
-    assert 'bar' == env('STR_VAR')
-    assert 'foo' == env('NOT_PRESENT2', default='foo')
+    assert "bar" == env("STR_VAR")
+    assert "foo" == env("NOT_PRESENT2", default="foo")
 
-    assert isinstance(env('INT_LIST'), list)
-    assert env('INT_LIST') == [42, 33]
+    assert isinstance(env("INT_LIST"), list)
+    assert env("INT_LIST") == [42, 33]
 
-    assert isinstance(env('DEFAULT_LIST'), list)
-    assert env('DEFAULT_LIST') == [2]
+    assert isinstance(env("DEFAULT_LIST"), list)
+    assert env("DEFAULT_LIST") == [2]
 
     # Override schema in this one case
-    assert isinstance(env('INT_VAR', cast=str), str)
-    assert env('INT_VAR', cast=str) == '42'
+    assert isinstance(env("INT_VAR", cast=str), str)
+    assert env("INT_VAR", cast=str) == "42"
