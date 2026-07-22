@@ -235,14 +235,15 @@ class Env:
         "rediss+pubsub": "channels_redis.pubsub.RedisPubSubChannelLayer",
     }
 
-    def __init__(self, fail: bool = True, **scheme):
+    def __init__(self, fail: bool = True, warn_on_default: bool = False, **scheme):
         """
         :param fail: Raise ImproperlyConfigured if var not found.
         :param **scheme: Scheme to use for parsing.
         """
         self.smart_cast = True
         self.escape_proxy = False
-        self.warn_on_default = False
+        self.warn_on_default = warn_on_default
+        self.fail = fail
         self.prefix = ""
         self.scheme = scheme
 
